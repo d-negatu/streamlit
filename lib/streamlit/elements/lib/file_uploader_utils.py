@@ -11,7 +11,6 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-
 from __future__ import annotations
 
 import os
@@ -21,6 +20,7 @@ from streamlit.errors import StreamlitAPIException
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+
 
 TYPE_PAIRS = [
     (".jpg", ".jpeg"),
@@ -39,29 +39,23 @@ def _get_main_filename_and_extension(filename: str) -> tuple[str, str]:
         # We only treat it as an ADS if the part after the colon has an extension.
         if os.path.splitext(ads_part)[1]:
             return main_filename, os.path.splitext(main_filename)[1]
-
     return filename, os.path.splitext(filename)[1]
 
 
 def normalize_upload_file_type(file_type: str | Sequence[str]) -> Sequence[str]:
     if isinstance(file_type, str):
         file_type = [file_type]
-
     # May need a regex or a library to validate file types are valid
     # extensions.
     file_type = [
         file_type_entry if file_type_entry[0] == "." else f".{file_type_entry}"
         for file_type_entry in file_type
     ]
-
     file_type = [t.lower() for t in file_type]
-
-    for x, y in TYPE_PAIRS:
-        if x in file_type and y not in file_type:
-            file_type.append(y)
-        if y in file_type and x not in file_type:
-            file_type.append(x)
-
+    # Don't automatically add alternate extensions for file types
+    # The user should explicitly specify both if they want both
+    # to be accepted (e.g., use ['jpg', 'jpeg'] instead of just ['jpg'])
+    # This prevents UI showing redundant extensions like 'jpg' and 'jpeg'
     return file_type
 
 
@@ -71,20 +65,23 @@ def enforce_filename_restriction(filename: str, allowed_types: Sequence[str]) ->
     enforce file type check by extension on the frontend, but we check it on backend
     before returning file to the user to protect ourselves.
     """
-
     # Ensure that there isn't a null byte in a filename
     # since this could be a workaround to bypass the file type check.
     if "\0" in filename:
         raise StreamlitAPIException("Filename cannot contain null bytes.")
-
     main_filename, extension = _get_main_filename_and_extension(filename)
     normalized_filename = main_filename.lower()
-
     normalized_allowed_types = [allowed_type.lower() for allowed_type in allowed_types]
-
+    # Support alternate file extensions for common file types
+    expanded_allowed_types = list(normalized_allowed_types)
+    for x, y in TYPE_PAIRS:
+        if x in normalized_allowed_types and y not in normalized_allowed_types:
+            expanded_allowed_types.append(y)
+        if y in normalized_allowed_types and x not in normalized_allowed_types:
+            expanded_allowed_types.append(x)
     if not any(
         normalized_filename.endswith(allowed_type)
-        for allowed_type in normalized_allowed_types
+        for allowed_type in expanded_allowed_types
     ):
         raise StreamlitAPIException(
             f"Invalid file extension: `{extension}`. Allowed: {allowed_types}"
